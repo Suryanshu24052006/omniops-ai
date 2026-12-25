@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     # Strongest tool-calling model on Groq at time of writing; check
     # https://console.groq.com/docs/models and override with OMNI_LLM_MODEL if it moved.
     llm_model: str = "openai/gpt-oss-120b"
+    # Tried in order when the previous model is rate-limited (free tiers cap requests per model per day).
+    llm_fallback_models: tuple[str, ...] = ("openai/gpt-oss-20b",)
     judge_model: str = "moonshotai/kimi-k2-instruct"  # different family than the agent -> less self-grading bias
     max_tool_calls: int = Field(default=3, ge=1, le=3)
     max_request_tokens: int = Field(default=8000, ge=1000)

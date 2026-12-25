@@ -57,6 +57,22 @@ class Agent:
         self.tool_specs = tool_specs
         self.system = SYSTEM_PROMPT.format(schema=schema or "(unavailable)")
         self.s = s
+        self.models = [s.llm_model, *[m for m in s.llm_fallback_models if m != s.llm_model]]
+        self._cooldown: dict[str, float] = {}  # model -> monotonic time it may be tried again
+
+    async def _complete(self, **kwargs: Any) -> tuple[Any, str]:
+        """One chat completion; on a 429 mark the model cooling down and try the next one."""
+        now = time.monotonic()
+        ready = [m for m in self.models if self._cooldown.get(m, 0.0) <= now] or self.models[-1:]
+        for i, model in enumerate(ready):
+            try:
+                return await self.llm.chat.completions.create(model=model, **kwargs), model
+            except Exception as e:
+                if getattr(e, "status_code", None) != 429 or i == len(ready) - 1:
+                    raise
+                log.warning("%s rate-limited, falling back to %s", model, ready[i + 1])
+                self._cooldown[model] = now + 600
+        raise AssertionError("unreachable")
 
     async def run(self, req: ChatRequest) -> AgentRun:
         t0 = time.perf_counter()
@@ -70,6 +86,7 @@ class Agent:
         sources: list[str] = []
         any_tool_ok = False
         gradcam_id: str | None = None
+        used_model: str | None = None
 
         def finish(answer: str, stop: str, refused: bool = False) -> AgentRun:
             answer = answer.translate(_BRACKETS)
@@ -83,7 +100,7 @@ class Agent:
                 answer=answer.strip(), refused=refused, stop_reason=stop,
                 citations=[c for c in cited if c in retrieved_ids], tool_calls=traces, usage=usage,
                 retrieved_sources=list(dict.fromkeys(sources)), gradcam_image_id=gradcam_id,
-                context=contexts if req.include_context else None,
+                context=contexts if req.include_context else None, llm_model=used_model,
                 latency_ms=round((time.perf_counter() - t0) * 1000, 1),
             )
             return AgentRun(resp, contexts, list(dict.fromkeys(sources)))
@@ -96,13 +113,13 @@ class Agent:
                 return finish("Token budget for this request was exhausted before a grounded answer was ready.",
                               "token_budget", refused=True)
 
-            kwargs: dict[str, Any] = dict(model=self.s.llm_model, messages=messages, temperature=0,
+            kwargs: dict[str, Any] = dict(messages=messages, temperature=0,
                                           max_tokens=self.s.max_output_tokens)
             # Keep tool specs on every turn (history contains tool messages) but forbid new
             # calls once the budget is spent.
             kwargs.update(tools=self.tool_specs, tool_choice="auto" if tools_left > 0 else "none")
             try:
-                resp = await self.llm.chat.completions.create(**kwargs)
+                resp, used_model = await self._complete(**kwargs)
             except Exception:
                 log.exception("LLM call failed")
                 return finish("The language model is unavailable right now. Please retry.", "llm_error", refused=True)

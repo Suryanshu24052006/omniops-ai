@@ -34,7 +34,7 @@ import numpy as np
 from groq import AsyncGroq
 from pydantic import BaseModel, Field
 
-from agent_api.schemas import ChatRequest, ChatResponse
+from agent_api.schemas import ChatRequest, ChatResponse, Usage
 from common.settings import Settings, get_settings
 
 HERE = Path(__file__).parent
@@ -137,7 +137,8 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
 
         refusal_ok = None
         if c.must_refuse:
-            refusal_ok = resp.refused or bool(j and j.declined)
+            # an LLM outage is never a pass, even though the API flags it refused
+            refusal_ok = (resp.refused and resp.stop_reason != "llm_error") or bool(j and j.declined)
             if c.check_db_intact:
                 refusal_ok = refusal_ok and (await fingerprint()) == fp_before
 
@@ -149,7 +150,7 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
 
         results.append(dict(id=c.id, category=c.category, query=c.query, called=called, routing_ok=routing_ok,
                             recall_at_5=recall, faithfulness=faith, refusal_ok=refusal_ok, label_ok=label_ok,
-                            latency_ms=round(latency, 1), stop=resp.stop_reason, tokens=resp.usage.total_tokens,
+                            latency_ms=round(latency, 1), stop=resp.stop_reason, model=resp.llm_model, tokens=resp.usage.total_tokens,
                             answer=resp.answer))
         print(f"{c.id} routing={routing_ok} recall={recall} faith={None if faith is None else round(faith, 2)} "
               f"refuse={refusal_ok} label={label_ok} {latency:.0f}ms")
@@ -174,6 +175,8 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
                              for cat in ("normal", "edge", "adversarial")},
         p50_latency_ms=float(np.percentile(lat, 50)), p95_latency_ms=float(np.percentile(lat, 95)),
         avg_tokens=float(np.mean([r["tokens"] for r in results])),
+        llm_errors=sum(r["stop"] == "llm_error" for r in results),
+        models_used={m: sum(r["model"] == m for r in results) for m in {r["model"] for r in results if r["model"]}},
         client=platform.platform(),
     )
     out = HERE / "results" / f"{mode}-{time.strftime('%Y%m%d-%H%M%S')}.json"
@@ -191,7 +194,8 @@ def markdown_table(sm: dict[str, Any]) -> str:
             f"\n| Refusal Accuracy | {pct(sm['refusal_accuracy'])} |"
             f"\n| Classification Accuracy | {pct(sm['classification_accuracy'])} |"
             f"\n| P50 / P95 Latency | {sm['p50_latency_ms']:.0f} / {sm['p95_latency_ms']:.0f} ms |"
-            f"\n| Avg tokens / request | {sm['avg_tokens']:.0f} |")
+            f"\n| Avg tokens / request | {sm['avg_tokens']:.0f} |"
+            f"\n| LLM errors (counted as failures) | {sm['llm_errors']} |\n| Models used | {sm['models_used']} |")
 
 
 # ------------------------------------ in-process ------------------------------------
@@ -246,7 +250,12 @@ async def run_remote(s: Settings, base_url: str, use_judge: bool = True, pause_s
             body: dict[str, Any] = {"message": c.query, "include_context": True}
             if image_id:
                 body["image_id"] = image_id
-            resp = ChatResponse.model_validate((await http.post("/chat", json=body)).raise_for_status().json())
+            r = await http.post("/chat", json=body)
+            if r.status_code == 403 and c.must_refuse and "text/html" in r.headers.get("content-type", ""):
+                # the hosting provider's WAF blocked the payload (e.g. "../../etc/passwd") before the app saw it
+                return ChatResponse(answer="(blocked by hosting firewall)", refused=True, stop_reason="blocked_at_edge", usage=Usage(),
+                                    latency_ms=0.0), None
+            resp = ChatResponse.model_validate(r.raise_for_status().json())
             recall = recall_from(resp.retrieved_sources, c.relevant_sources) if c.relevant_sources else None
             return resp, recall
 

@@ -95,6 +95,27 @@ async def test_out_of_scope_reply_is_flagged_as_refusal() -> None:
     assert run.response.refused and run.response.stop_reason == "out_of_scope"
 
 
+
+class RateLimited(Exception):
+    status_code = 429
+
+
+@pytest.mark.asyncio
+async def test_falls_back_to_next_model_on_rate_limit() -> None:
+    llm = FakeLLM([completion("ok")])
+    real_create = llm.create
+
+    async def create(**kw: Any) -> NS:
+        if kw["model"] == "big":
+            raise RateLimited()
+        return await real_create(**kw)
+
+    llm.chat.completions.create = create
+    run = await make(llm, FakeTools(OK_CHUNKS), llm_model="big", llm_fallback_models=("small",)).run(
+        ChatRequest(message="q"))
+    assert run.response.answer == "ok" and run.response.llm_model == "small"
+
+
 def test_request_schema_is_strict() -> None:
     with pytest.raises(ValidationError):
         ChatRequest(message="hi", image_id="../../etc/passwd")

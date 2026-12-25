@@ -38,6 +38,7 @@ class ChatResponse(BaseModel):
     context: list[str] | None = None
     tool_calls: list[ToolTrace] = Field(default_factory=list)
     usage: Usage
+    llm_model: str | None = None  # model that produced the final turn (fallbacks can switch it)
     latency_ms: float
 
 
