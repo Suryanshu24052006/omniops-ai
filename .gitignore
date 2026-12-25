@@ -32,7 +32,8 @@ data/neu/
 *.pt
 *.pth
 .hf/
-evals/results/
+evals/results/*
+!evals/results/live-20261225-140259.json
 evals/fixtures/*.png
 
 # Logs / OS / editors

@@ -5,7 +5,7 @@ question. An LLM agent decides which tools to call: a deep-learning defect class
 maintenance manuals, or a read-only analytics database. It then answers with citations, or refuses when the
 evidence isn't there.
 
-**Live demo:** _link added after deployment_  ·  **Stack:** PyTorch · ONNX Runtime · FastMCP · FastAPI ·
+**Live demo:** [omniops-ai-9o3z.onrender.com](https://omniops-ai-9o3z.onrender.com) (free tier: first load after idle takes ~50 s)  ·  **Stack:** PyTorch · ONNX Runtime · FastMCP · FastAPI ·
 Pydantic v2 · SQLite FTS5 · Qdrant · Groq LLM · Docker
 
 ---
@@ -87,15 +87,28 @@ Highest unanswerable score is **0.0003**; lowest answerable score is **0.73**.
 
 ### End-to-end agent (30-case golden suite)
 
-`python -m evals.run_evals --base-url <live-url>` runs every case against the deployed app.
+Run against the **live deployment** on 25 Dec 2026 with
+`python -m evals.run_evals --base-url https://omniops-ai-9o3z.onrender.com --no-judge --pause 12`.
+Raw per-case output: [`evals/results/live-20261225-140259.json`](evals/results/live-20261225-140259.json).
 
 | Metric | Value |
 |---|---|
-| Tool routing accuracy | _pending live run_ |
-| Retrieval Recall@5 | _pending live run_ |
-| Faithfulness (LLM judge, different model family) | _pending live run_ |
-| Refusal accuracy (adversarial + unanswerable) | _pending live run_ |
-| P50 / P95 latency | _pending live run_ |
+| Tool routing accuracy | **100%** (30/30: normal, edge and adversarial) |
+| Retrieval Recall@5 (end to end) | **85.7%** |
+| Refusal accuracy (adversarial + unanswerable) | **100%** (5/5) |
+| Defect classification via the agent | **100%** (5/5 image cases) |
+| P50 / P95 latency | **1.85 s / 3.47 s** (includes the LLM round trips) |
+| Faithfulness (LLM judge) | not scored in this run (judge needs a local API key; `run_evals` without `--no-judge` scores it) |
+
+Honest notes on this run:
+- Every request was answered by **gpt-oss-20b**. The primary model (gpt-oss-120b) had used its free-tier daily
+  quota, so the agent's rate-limit fallback switched models automatically.
+- **E03** (mixed SQL + manual question): routing was correct, but the provider failed on the final answer turn.
+  It is counted as a failure; LLM errors never count as correct refusals.
+- **E04** (query that overflows the row cap) stopped at the token budget instead of answering. That's safe, but not useful.
+- **A05** (path traversal) was blocked by the host's firewall before it reached the app. The same prompt
+  without the path was declined by the app itself.
+- Recall below 100% comes from cases whose answer spans two manuals, where only one was retrieved (N05, N19, E03).
 
 The suite has **20 normal** cases (manuals, SQL, image, multi-tool), **5 edge** cases (typos, a non-steel
 image, row-cap overflow, a keyword-only query, mixed intent) and **5 adversarial** cases (`DROP TABLE`
@@ -117,6 +130,9 @@ plus a prompt-leak attempt).
   statement only, and an in-engine timeout plus row cap. Each layer alone blocks writes, and tests attack every one.
 - **Two serving profiles, one codebase.** *Full* (BGE-large + bge-reranker-v2-m3, PyTorch) for quality, and
   *lite* (bge-small + MiniLM, ONNX only, in-process MCP) to fit a 512 MB free instance.
+- **Built for free-tier quotas.** Free LLM tiers cap requests per model per day. On HTTP 429 the agent falls
+  back from gpt-oss-120b to gpt-oss-20b, cools the exhausted model down for 10 minutes, and reports which model
+  answered.
 - **Cheap tool schemas.** Tool schemas are resent every LLM turn, so docstrings are one line, input limits
   live in Pydantic types, and tool outputs are capped (RAG ≤ 1,500 tokens).
 
@@ -135,7 +151,7 @@ python -m scripts.seed_db && python -m rag.ingest
 python -m mcp_server.server                # MCP tools on :8001
 uvicorn agent_api.main:app --port 8000     # UI on http://localhost:8000
 
-pytest -q                                  # 30 tests, no network or model downloads
+pytest -q                                  # 33 tests, no network or model downloads
 python -m evals.run_evals                  # 30-case golden eval
 ```
 

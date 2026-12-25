@@ -1,6 +1,6 @@
 # Placement notes
 
-## Resume bullets (agent metrics still [X%] until the live eval runs)
+## Resume bullets
 
 - Built **OmniOps AI**, a deployed engineering copilot exposing an **EfficientNet-B0 defect classifier
   (PyTorch → ONNX Runtime, torch-free Grad-CAM, feature-space OOD detection)**, a **hybrid RAG** pipeline and a
@@ -8,10 +8,10 @@
   **27 ms** CPU inference (**1.74×** faster than PyTorch) and parity-checked export (max error 9.5e-7).
 - Designed hybrid retrieval (**SQLite FTS5 BM25 + Qdrant dense → Reciprocal Rank Fusion → cross-encoder
   rerank**) with a data-tuned refusal cutoff (12/12 answerable kept, 2/2 unanswerable refused); scored
-  **[X%]** tool routing and **[X%]** faithfulness on a 30-case golden eval run against the live deployment.
+  **100%** tool routing and **85.7%** Recall@5 on a 30-case golden eval run against the live deployment.
 - Shipped it to a **512 MB free cloud instance** (465 MB peak) by removing PyTorch from serving; hardened the
   agent with a **3-call step limit, token budget, citation verification, rate limiting and a 5-layer read-only
-  SQL guard**, blocking **[X/5]** adversarial prompts; 30 Pytest tests.
+  SQL guard** and a rate-limit model fallback, blocking **5/5** adversarial prompts; 33 Pytest tests.
 
 ## Interview defense
 
