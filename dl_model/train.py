@@ -22,6 +22,10 @@ from dl_model.preprocess import IMG_SIZE, MEAN, RESIZE, STD
 log = logging.getLogger("omniops.train")
 
 
+def _to_rgb(im):  # module-level (not a lambda) so DataLoader workers can pickle it on Windows
+    return im.convert("RGB")
+
+
 def _transforms(train: bool) -> transforms.Compose:
     norm = [transforms.ToTensor(), transforms.Normalize(MEAN.tolist(), STD.tolist())]
     if train:
@@ -31,10 +35,10 @@ def _transforms(train: bool) -> transforms.Compose:
             transforms.RandomVerticalFlip(),
             transforms.ColorJitter(0.2, 0.2),
         ]
-        return transforms.Compose([transforms.Lambda(lambda im: im.convert("RGB")), *aug, *norm])
+        return transforms.Compose([transforms.Lambda(_to_rgb), *aug, *norm])
     # Must mirror dl_model.preprocess exactly.
     return transforms.Compose([
-        transforms.Lambda(lambda im: im.convert("RGB")),
+        transforms.Lambda(_to_rgb),
         transforms.Resize((RESIZE, RESIZE)),
         transforms.CenterCrop(IMG_SIZE),
         *norm,
@@ -98,7 +102,28 @@ def main() -> None:
 
     split_file = s.torch_ckpt.parent / "test_split.json"
     split_file.write_text(json.dumps({"test": [train_ds.samples[i][0] for i in test_idx]}, indent=1))
-    log.info("best val_acc=%.4f -> %s ; test split -> %s", best, s.torch_ckpt, split_file)
+
+    # Held-out test accuracy with the best checkpoint (test images never seen in train/val selection).
+    model.load_state_dict(torch.load(s.torch_ckpt, map_location=device, weights_only=True))
+    model.eval()
+    n_cls = len(s.labels)
+    confusion = np.zeros((n_cls, n_cls), dtype=int)
+    with torch.inference_mode():
+        for x, y in DataLoader(Subset(eval_ds, test_idx.tolist()), args.batch_size):
+            pred = model(x.to(device)).argmax(1).cpu().numpy()
+            for t, p in zip(y.numpy(), pred, strict=True):
+                confusion[t, p] += 1
+    metrics = {
+        "test_accuracy": float(np.trace(confusion) / confusion.sum()),
+        "val_accuracy": best,
+        "n_train": len(train_idx), "n_val": len(val_idx), "n_test": len(test_idx),
+        "epochs": args.epochs, "seed": args.seed,
+        "per_class_recall": {lab: float(confusion[i, i] / max(confusion[i].sum(), 1))
+                             for i, lab in enumerate(s.labels)},
+        "confusion": confusion.tolist(),
+    }
+    (s.torch_ckpt.parent / "metrics.json").write_text(json.dumps(metrics, indent=2))
+    log.info("best val_acc=%.4f test_acc=%.4f -> %s", best, metrics["test_accuracy"], s.torch_ckpt)
 
 
 if __name__ == "__main__":

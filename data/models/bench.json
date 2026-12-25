@@ -1,0 +1,10 @@
+{
+  "threads": 1,
+  "n": 100,
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "pytorch_p50_ms": 47.54,
+  "pytorch_p95_ms": 71.52,
+  "onnx_p50_ms": 27.28,
+  "onnx_p95_ms": 38.42,
+  "speedup_p50": 1.74
+}

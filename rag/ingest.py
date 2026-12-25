@@ -49,7 +49,8 @@ def build_chunks(manuals_dir: Path) -> list[tuple[str, str, str]]:
 def ingest(s: Settings) -> int:
     from qdrant_client import QdrantClient
     from qdrant_client.models import Distance, PointStruct, VectorParams
-    from sentence_transformers import SentenceTransformer
+
+    from rag.models import load_text_models
 
     rows = build_chunks(s.manuals_dir)
     if not rows:
@@ -62,8 +63,7 @@ def ingest(s: Settings) -> int:
         conn.executemany("INSERT INTO chunks_fts(text, chunk_id, source) VALUES (?,?,?)",
                          [(t, cid, src) for cid, src, t in rows])
 
-    model = SentenceTransformer(s.embed_model)
-    vecs = model.encode([t for _, _, t in rows], normalize_embeddings=True, batch_size=32, show_progress_bar=True)
+    vecs = load_text_models(s, need_reranker=False).embed_passages([t for _, _, t in rows])
     qdrant = QdrantClient(url=s.qdrant_url) if s.qdrant_url else QdrantClient(path=str(s.qdrant_path))
     if qdrant.collection_exists(s.collection):
         qdrant.delete_collection(s.collection)

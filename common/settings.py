@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,6 +27,8 @@ class Settings(BaseSettings):
     manuals_dir: Path = Path("data/manuals")
     torch_ckpt: Path = Path("data/models/effnetb0_neu.pt")
     onnx_path: Path = Path("data/models/effnetb0_neu.onnx")
+    cam_weights: Path = Path("data/models/effnetb0_neu_fc.npy")  # classifier weights for CAM
+    ood_path: Path = Path("data/models/ood.npz")  # class centroids + threshold (dl_model.fit_ood)
     analytics_db: Path = Path("data/analytics.db")
     rag_db: Path = Path("data/rag_fts.db")
 
@@ -37,6 +40,8 @@ class Settings(BaseSettings):
     qdrant_url: str | None = None  # None -> embedded on-disk Qdrant at qdrant_path
     qdrant_path: Path = Path("data/qdrant")
     collection: str = "manuals"
+    # "sentence-transformers" (PyTorch, best quality) or "fastembed" (ONNX, no PyTorch, 512 MB hosts).
+    embed_backend: Literal["sentence-transformers", "fastembed"] = "sentence-transformers"
     # Quality-first defaults. Lighter fallbacks for a laptop without a GPU:
     #   OMNI_EMBED_MODEL=BAAI/bge-small-en-v1.5  OMNI_RERANK_MODEL=BAAI/bge-reranker-base
     embed_model: str = "BAAI/bge-large-en-v1.5"  # 1024-d
@@ -55,7 +60,7 @@ class Settings(BaseSettings):
     sql_timeout_s: float = Field(default=2.0, gt=0)
 
     # --- MCP / agent ---
-    mcp_url: str = "http://localhost:8001/mcp"
+    mcp_url: str = "http://localhost:8001/mcp"  # or "inprocess": API hosts the MCP server in-memory
     tool_timeout_s: float = Field(default=15.0, gt=0)
     groq_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="GROQ_API_KEY")
     # Strongest tool-calling model on Groq at time of writing; check
@@ -66,6 +71,8 @@ class Settings(BaseSettings):
     max_request_tokens: int = Field(default=8000, ge=1000)
     max_output_tokens: int = Field(default=512, ge=64)
     max_upload_bytes: int = 5 * 1024 * 1024
+    rate_limit_requests: int = Field(default=60, ge=1)   # per client IP ...
+    rate_limit_window_s: float = Field(default=600, gt=0)  # ... per 10 minutes
 
 
 @lru_cache(maxsize=1)

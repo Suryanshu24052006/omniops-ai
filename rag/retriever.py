@@ -141,27 +141,18 @@ class HybridRetriever:
 
 
 def build_default_retriever(settings: Settings) -> HybridRetriever:
-    """Wire real models. Heavy imports are local so tests and the API never load them."""
-    import numpy as np
-    import torch
+    """Wire real models. Heavy imports are local so tests never load them."""
     from qdrant_client import QdrantClient
-    from sentence_transformers import CrossEncoder, SentenceTransformer
 
-    embedder = SentenceTransformer(settings.embed_model)
-    reranker = CrossEncoder(settings.rerank_model, max_length=512)
+    from rag.models import load_text_models
+
+    models = load_text_models(settings)
     qdrant = (QdrantClient(url=settings.qdrant_url) if settings.qdrant_url
               else QdrantClient(path=str(settings.qdrant_path)))
 
     def dense(query: str, k: int) -> list[str]:
-        vec = embedder.encode(settings.embed_query_prefix + query, normalize_embeddings=True)
+        vec = models.embed_query(query)
         hits = qdrant.query_points(settings.collection, query=vec.tolist(), limit=k, with_payload=["chunk_id"])
         return [p.payload["chunk_id"] for p in hits.points if p.payload]
 
-    def rerank(query: str, texts: Sequence[str]) -> list[float]:
-        # Explicit sigmoid (sentence-transformers>=4 API) so the score is a [0,1] number the
-        # 0.35 threshold is stated against, regardless of the model card's default activation.
-        scores = reranker.predict([(query, t) for t in texts], activation_fn=torch.nn.Sigmoid(),
-                                  convert_to_numpy=True, batch_size=16)
-        return np.asarray(scores, dtype=np.float64).clip(0.0, 1.0).tolist()
-
-    return HybridRetriever(settings, dense, rerank)
+    return HybridRetriever(settings, dense, models.rerank)

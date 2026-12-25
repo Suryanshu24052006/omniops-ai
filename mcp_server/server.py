@@ -51,18 +51,13 @@ class ClassifyResult(BaseModel):
 # ---------- lazy singletons (first call pays load cost; warm() pre-loads at startup) ----------
 @cache
 def _classifier() -> OnnxClassifier:
-    return OnnxClassifier(S.onnx_path, S.labels, threads=S.ort_threads)
+    return OnnxClassifier(S.onnx_path, S.labels, threads=S.ort_threads, cam_weights=S.cam_weights,
+                          ood_path=S.ood_path)
 
 
 @cache
 def _retriever() -> HybridRetriever:
     return build_default_retriever(S)
-
-
-@cache
-def _gradcam():  # noqa: ANN202 - torch type stays out of module import
-    from dl_model.gradcam import load_gradcam
-    return load_gradcam(str(S.torch_ckpt), len(S.labels))
 
 
 @contextmanager
@@ -108,8 +103,8 @@ async def classify_image(image_id: ImageId, explain: bool = False) -> ClassifyRe
             pred = _classifier().predict(img)
             cam_id = None
             if explain:
-                from dl_model.gradcam import overlay
-                cam, _ = _gradcam()(img, class_idx=S.labels.index(pred.label))
+                from dl_model.cam import overlay
+                cam = _classifier().explain(img, S.labels.index(pred.label))
                 cam_id = uuid.uuid4().hex
                 overlay(img, cam).save(S.uploads_dir / f"{cam_id}.png")
             return ClassifyResult(image_id=image_id, prediction=pred, gradcam_image_id=cam_id)

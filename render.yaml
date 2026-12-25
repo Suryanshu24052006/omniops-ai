@@ -1,0 +1,13 @@
+# Render Blueprint: dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: omniops-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/lite.Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false   # entered once in the Render dashboard, never committed

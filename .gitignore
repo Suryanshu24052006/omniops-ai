@@ -21,7 +21,7 @@ dist/
 node_modules/
 
 # Generated data & model artifacts (reproducible via scripts)
-data/models/
+data/models/*
 data/qdrant/
 data/uploads/
 data/neu/
@@ -41,3 +41,10 @@ evals/fixtures/*.png
 Thumbs.db
 .idea/
 .vscode/
+
+# Small serving artifacts ARE committed so the lite image builds from the repo alone (~20 MB).
+!data/models/effnetb0_neu.onnx
+!data/models/effnetb0_neu_fc.npy
+!data/models/metrics.json
+!data/models/ood.npz
+!data/models/bench.json

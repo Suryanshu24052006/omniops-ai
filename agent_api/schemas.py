@@ -11,6 +11,7 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=2000)
     image_id: str | None = Field(default=None, pattern=IMAGE_ID_PATTERN)
+    include_context: bool = False  # return tool evidence (used by the eval harness)
 
 
 class ToolTrace(BaseModel):
@@ -32,6 +33,9 @@ class ChatResponse(BaseModel):
     refused: bool = False
     stop_reason: str  # "answer" | "refused" | "step_limit" | "token_budget" | "llm_error"
     citations: list[str] = Field(default_factory=list)
+    retrieved_sources: list[str] = Field(default_factory=list)
+    gradcam_image_id: str | None = None
+    context: list[str] | None = None
     tool_calls: list[ToolTrace] = Field(default_factory=list)
     usage: Usage
     latency_ms: float

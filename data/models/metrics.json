@@ -1,0 +1,67 @@
+{
+  "test_accuracy": 1.0,
+  "val_accuracy": 1.0,
+  "n_train": 1259,
+  "n_val": 269,
+  "n_test": 269,
+  "epochs": 10,
+  "seed": 42,
+  "per_class_recall": {
+    "crazing": 1.0,
+    "inclusion": 1.0,
+    "patches": 1.0,
+    "pitted_surface": 1.0,
+    "rolled-in_scale": 1.0,
+    "scratches": 1.0
+  },
+  "confusion": [
+    [
+      57,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      36,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      38,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      43,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      39,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      56
+    ]
+  ]
+}
