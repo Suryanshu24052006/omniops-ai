@@ -1,0 +1,41 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    ports: ["6333:6333"]
+    volumes: ["qdrant_data:/qdrant/storage"]
+
+  mcp:
+    build: .
+    command: python -m mcp_server.server
+    environment:
+      OMNI_QDRANT_URL: http://qdrant:6333
+    volumes:
+      - ./data:/app/data            # models, analytics.db, rag_fts.db, uploads
+      - hf_cache:/app/.hf
+    depends_on: [qdrant]
+    ports: ["8001:8001"]
+
+  api:
+    build: .
+    command: uvicorn agent_api.main:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    environment:
+      OMNI_MCP_URL: http://mcp:8001/mcp
+    volumes:
+      - ./data:/app/data            # shared uploads dir with the MCP server
+    depends_on: [mcp]
+    ports: ["8000:8000"]
+
+  # One-off jobs:  docker compose run --rm ingest
+  ingest:
+    build: .
+    command: sh -c "python -m scripts.seed_db && python -m rag.ingest"
+    environment:
+      OMNI_QDRANT_URL: http://qdrant:6333
+    volumes: ["./data:/app/data", "hf_cache:/app/.hf"]
+    depends_on: [qdrant]
+    profiles: ["jobs"]
+
+volumes:
+  qdrant_data:
+  hf_cache:

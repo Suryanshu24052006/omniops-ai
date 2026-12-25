@@ -1,0 +1,43 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Node (if a UI is added)
+node_modules/
+
+# Generated data & model artifacts (reproducible via scripts)
+data/models/
+data/qdrant/
+data/uploads/
+data/neu/
+*.db
+*.db-wal
+*.db-shm
+*.onnx
+*.pt
+*.pth
+.hf/
+evals/results/
+evals/fixtures/*.png
+
+# Logs / OS / editors
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
