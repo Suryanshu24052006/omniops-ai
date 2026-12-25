@@ -22,6 +22,9 @@ RUN pip install "fastapi>=0.115" "uvicorn>=0.30" "python-multipart>=0.0.9" "pyda
     "onnxruntime>=1.18" "qdrant-client>=1.12" "fastembed>=0.5"
 
 COPY --chown=app . /app
+# WORKDIR creates /app as root and COPY --chown only covers copied files: give the dir itself
+# to the runtime user so it can create the model cache and uploads folder.
+RUN mkdir -p /app/.fastembed /app/data/uploads && chown -R app:app /app
 USER app
 
 # Bake DB, both indexes and model weights into the image: no downloads at request time.
