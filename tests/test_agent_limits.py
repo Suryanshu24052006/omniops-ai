@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from agent_api.agent import REFUSAL, Agent
+from agent_api.agent import OUT_OF_SCOPE, REFUSAL, Agent
 from agent_api.schemas import ChatRequest
 from agent_api.tools import ToolOutcome
 from common.settings import Settings
@@ -88,6 +88,12 @@ async def test_fullwidth_bracket_citations_are_parsed_and_checked() -> None:
     run = await make(llm, FakeTools(OK_CHUNKS)).run(ChatRequest(message="descaler?"))
     assert run.response.citations == ["m::000"]
     assert "[m::000]" in run.response.answer and "fake::999" not in run.response.answer
+
+@pytest.mark.asyncio
+async def test_out_of_scope_reply_is_flagged_as_refusal() -> None:
+    run = await make(FakeLLM([completion(OUT_OF_SCOPE)]), FakeTools(OK_CHUNKS)).run(ChatRequest(message="World Cup?"))
+    assert run.response.refused and run.response.stop_reason == "out_of_scope"
+
 
 def test_request_schema_is_strict() -> None:
     with pytest.raises(ValidationError):

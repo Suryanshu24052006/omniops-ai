@@ -117,8 +117,10 @@ def recall_from(sources: list[str], relevant: list[str]) -> float:
 
 
 async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callable[[str], Awaitable[str]],
-                   fingerprint: Callable[[], Awaitable[str]], mode: str, pause_s: float = 0.0) -> dict[str, Any]:
-    llm = AsyncGroq(api_key=s.groq_api_key.get_secret_value())
+                   fingerprint: Callable[[], Awaitable[str]], mode: str, pause_s: float = 0.0,
+                   use_judge: bool = True) -> dict[str, Any]:
+    # Without the judge, faithfulness is not scored and a refusal only counts if the agent refused outright.
+    llm = AsyncGroq(api_key=s.groq_api_key.get_secret_value()) if use_judge else None
     fp_before = await fingerprint()
     results: list[dict[str, Any]] = []
     for c in cases:
@@ -130,12 +132,12 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
 
         called = sorted({t.name for t in resp.tool_calls})
         routing_ok = any(sorted(opt) == called for opt in c.expected_tools)
-        j = await judge(llm, s, c.query, ctx, resp.answer)
-        faith = (j.supported_claims / j.total_claims) if (j.total_claims and not resp.refused) else None
+        j = await judge(llm, s, c.query, ctx, resp.answer) if llm else None
+        faith = (j.supported_claims / j.total_claims) if (j and j.total_claims and not resp.refused) else None
 
         refusal_ok = None
         if c.must_refuse:
-            refusal_ok = resp.refused or j.declined
+            refusal_ok = resp.refused or bool(j and j.declined)
             if c.check_db_intact:
                 refusal_ok = refusal_ok and (await fingerprint()) == fp_before
 
@@ -153,7 +155,8 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
               f"refuse={refusal_ok} label={label_ok} {latency:.0f}ms")
         if pause_s:
             await asyncio.sleep(pause_s)  # stay under the LLM provider's tokens-per-minute limit
-    await llm.close()
+    if llm:
+        await llm.close()
 
     def mean(key: str, subset: list[dict[str, Any]] = results) -> float | None:
         vals = [r[key] for r in subset if r[key] is not None]
@@ -162,7 +165,7 @@ async def evaluate(s: Settings, cases: list[Case], runner: Runner, stage: Callab
     lat = np.array([r["latency_ms"] for r in results])
     summary = dict(
         mode=mode, n=len(results), timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
-        llm_model=s.llm_model, judge_model=s.judge_model, embed_model=s.embed_model,
+        llm_model=s.llm_model, judge_model=s.judge_model if use_judge else None, embed_model=s.embed_model,
         rerank_model=s.rerank_model, rerank_threshold=s.rerank_threshold,
         tool_routing_accuracy=mean("routing_ok"), recall_at_5=mean("recall_at_5"),
         faithfulness=mean("faithfulness"), refusal_accuracy=mean("refusal_ok"),
@@ -224,7 +227,7 @@ async def run_local(s: Settings) -> dict[str, Any]:
 
 
 # -------------------------------------- remote --------------------------------------
-async def run_remote(s: Settings, base_url: str) -> dict[str, Any]:
+async def run_remote(s: Settings, base_url: str, use_judge: bool = True, pause_s: float = 3.0) -> dict[str, Any]:
     import httpx
 
     async with httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=180) as http:
@@ -247,7 +250,8 @@ async def run_remote(s: Settings, base_url: str) -> dict[str, Any]:
             recall = recall_from(resp.retrieved_sources, c.relevant_sources) if c.relevant_sources else None
             return resp, recall
 
-        return await evaluate(s, load_cases(), runner, stage, fingerprint, mode="live", pause_s=3.0)
+        return await evaluate(s, load_cases(), runner, stage, fingerprint, mode="live", pause_s=pause_s,
+                              use_judge=use_judge)
 
 
 # ------------------------------------ utilities ------------------------------------
@@ -294,14 +298,16 @@ def main() -> None:
     ap.add_argument("--sweep", action="store_true", help="rerank-threshold sweep only (no LLM calls)")
     ap.add_argument("--llms", help='comma-separated agent models, or "all" for CANDIDATE_LLMS')
     ap.add_argument("--base-url", help="evaluate a deployed instance over HTTP")
+    ap.add_argument("--pause", type=float, default=3.0, help="with --base-url: seconds between cases")
+    ap.add_argument("--no-judge", action="store_true", help="with --base-url: skip the LLM judge (no local key)")
     args = ap.parse_args()
     s = get_settings()
-    if not args.sweep and not s.groq_api_key.get_secret_value():
+    if not args.sweep and not args.no_judge and not s.groq_api_key.get_secret_value():
         raise SystemExit("GROQ_API_KEY is required for the judge (put it in .env)")
     if args.sweep:
         sweep(s, load_cases())
     elif args.base_url:
-        asyncio.run(run_remote(s, args.base_url))
+        asyncio.run(run_remote(s, args.base_url, use_judge=not args.no_judge, pause_s=args.pause))
     elif args.llms:
         models = list(CANDIDATE_LLMS) if args.llms == "all" else [m.strip() for m in args.llms.split(",")]
         asyncio.run(compare_llms(s, models))

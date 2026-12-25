@@ -31,7 +31,7 @@ class Usage(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     refused: bool = False
-    stop_reason: str  # "answer" | "refused" | "step_limit" | "token_budget" | "llm_error"
+    stop_reason: str  # "answer" | "refused" | "step_limit" | "token_budget" | "llm_error" | "out_of_scope"
     citations: list[str] = Field(default_factory=list)
     retrieved_sources: list[str] = Field(default_factory=list)
     gradcam_image_id: str | None = None
