@@ -34,6 +34,9 @@ Analytics DB schema:
 {schema}"""
 
 _CITE = re.compile(r"\[([A-Za-z0-9_\-]+::\d{3})\]")
+# Some models (gpt-oss) emit full-width lenticular brackets: normalise before parsing so real
+# citations are kept and fake ones in that style are still caught by the hallucination filter.
+_BRACKETS = str.maketrans({"\u3010": "[", "\u3011": "]"})
 
 
 @dataclass
@@ -66,6 +69,7 @@ class Agent:
         gradcam_id: str | None = None
 
         def finish(answer: str, stop: str, refused: bool = False) -> AgentRun:
+            answer = answer.translate(_BRACKETS)
             cited = list(dict.fromkeys(_CITE.findall(answer)))
             bogus = [c for c in cited if c not in retrieved_ids]
             if bogus:  # hallucinated citation: strip it and log, never show it as evidence

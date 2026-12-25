@@ -81,6 +81,14 @@ async def test_hallucinated_citations_are_stripped() -> None:
     assert run.response.citations == ["m::000"] and "fake::999" not in run.response.answer
 
 
+@pytest.mark.asyncio
+async def test_fullwidth_bracket_citations_are_parsed_and_checked() -> None:
+    llm = FakeLLM([completion(calls=[tool_call(1, "search_manuals", {"query": "descaler"})]),
+                   completion("Use 180-220 bar \u3010m::000\u3011 per \u3010fake::999\u3011.")])
+    run = await make(llm, FakeTools(OK_CHUNKS)).run(ChatRequest(message="descaler?"))
+    assert run.response.citations == ["m::000"]
+    assert "[m::000]" in run.response.answer and "fake::999" not in run.response.answer
+
 def test_request_schema_is_strict() -> None:
     with pytest.raises(ValidationError):
         ChatRequest(message="hi", image_id="../../etc/passwd")
